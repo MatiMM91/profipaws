@@ -39,12 +39,9 @@ export default function SiteFooter({ className = '' }) {
 
   return (
     <footer className={`mt-auto shrink-0 border-t ${border} ${className}`}>
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-10 sm:grid-cols-2 sm:gap-12">
-        <div>
-          <h2 className={`font-display text-sm font-semibold tracking-wide ${heading}`}>
-            {t('legal.footerLegalHeading')}
-          </h2>
-          <ul className="mt-4 space-y-2 text-sm">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-10 sm:flex-row sm:items-start sm:justify-between sm:gap-16">
+        <nav aria-label={t('legal.footerNav')}>
+          <ul className="space-y-2 text-sm">
             {LEGAL_LINKS.map(({ to, key }) => (
               <li key={to}>
                 <Link to={to} className={`underline-offset-2 hover:underline ${link}`}>
@@ -53,7 +50,7 @@ export default function SiteFooter({ className = '' }) {
               </li>
             ))}
           </ul>
-        </div>
+        </nav>
 
         <div>
           <h2 className={`font-display text-sm font-semibold tracking-wide ${heading}`}>
