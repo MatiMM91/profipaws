@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { LayoutDashboard, CreditCard, LogOut, UserRound } from 'lucide-react'
 import PreferenceControls from './PreferenceControls'
 import BrandLogo from './BrandLogo'
-import LegalNavMenu from './LegalNavMenu'
 import { logout as endSession } from '../auth'
 
 export default function Layout() {
@@ -49,7 +48,6 @@ export default function Layout() {
               <NavLink to="/account" className="nav-link flex items-center gap-1.5">
                 <UserRound size={16} /> {t('nav.account')}
               </NavLink>
-              <LegalNavMenu variant="app" />
             </nav>
             <PreferenceControls variant="app" />
           </div>

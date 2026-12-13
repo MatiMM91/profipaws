@@ -417,7 +417,7 @@
   },
   "legal": {
     "updated": "Last updated: 4 November 2026",
-    "contact": "Contact: hola@profipaws.com",
+    "contact": "Contact: manriquezmiranda@gmail.com",
     "back": "Back to home",
     "footerNav": "Legal links",
     "footerTerms": "Terms",
@@ -670,7 +670,9 @@
           ]
         }
       ]
-    }
+    },
+    "footerLegalHeading": "Legal",
+    "footerContactHeading": "Contact"
   },
   "account": {
     "title": "Your account",
