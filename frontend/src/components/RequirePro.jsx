@@ -26,7 +26,7 @@ export default function RequirePro() {
         return
       }
       if (tier === 'guest') {
-        window.location.replace('/?login=1')
+        window.location.replace('/acceso')
         return
       }
       // replace: Back must not return to a free dashboard snapshot

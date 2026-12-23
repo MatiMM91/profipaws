@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import LandingPage from './components/LandingPage'
+import SignInPage from './components/SignInPage'
+import SignInComplete from './components/SignInComplete'
 import MaintenanceGate from './components/MaintenanceGate'
 import CookieNotice from './components/CookieNotice'
 
@@ -31,6 +33,8 @@ export default function App() {
           <Route path="/mobile-auth-callback" element={<MobileAuthCallback />} />
           <Route element={<MaintenanceGate />}>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/acceso" element={<SignInPage />} />
+            <Route path="/acceso/listo" element={<SignInComplete />} />
             <Route path="/planes" element={<PublicPlansPage />} />
             <Route path="/legal/:doc" element={<LegalPage />} />
             <Route path="/vet" element={<PublicVetAccess />} />

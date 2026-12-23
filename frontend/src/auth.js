@@ -127,7 +127,7 @@ export function handleAuthFailure(status, { redirect = true } = {}) {
   if (redirect && typeof window !== 'undefined') {
     const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
     const q = next && next !== '/' ? `?next=${encodeURIComponent(next)}` : ''
-    window.location.href = `/${q}`
+    window.location.href = `/acceso${q}`
   }
   return true
 }

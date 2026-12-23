@@ -52,7 +52,7 @@ export default function PublicPlansPage() {
 
   function signOutToLogin() {
     clearSession()
-    window.location.href = '/?login=1'
+    window.location.href = '/acceso'
   }
 
   const navLink = isDark
@@ -120,7 +120,7 @@ export default function PublicPlansPage() {
               {t('nav.dashboard')}
             </Link>
           ) : unpaidSession ? null : (
-            <Link to="/?login=1" className={ctaClass}>
+            <Link to="/acceso" className={ctaClass}>
               {t('nav.signIn')}
             </Link>
           )}

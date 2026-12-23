@@ -21,15 +21,14 @@ import {
 } from 'lucide-react'
 import PreferenceControls from './PreferenceControls'
 import BrandLogo from './BrandLogo'
-import LoginModal from './LoginModal'
 import SiteFooter from './SiteFooter'
 import { useTheme } from '../theme/ThemeProvider'
 import { MAINTENANCE_MODE } from '../config'
-import { setSession, isDemoUser, getStoredUser, exchangeGoogleToken, isLoggedIn } from '../auth'
+import { setSession, isDemoUser, getStoredUser, isLoggedIn } from '../auth'
 import { fetchSubscriptionTier, redirectToCheckout } from '../billing'
+import { rememberLoginNext, signInPath } from '../signInFlow'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
 async function startDemoSession() {
   const res = await fetch(`${API_URL}/api/auth/demo`, { method: 'POST' })
@@ -80,12 +79,7 @@ export default function LandingPage() {
   const { theme } = useTheme()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const [loginOpen, setLoginOpen] = useState(false)
-  const [loginLoading, setLoginLoading] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
-  const [googleReady, setGoogleReady] = useState(false)
-  const googleBtnRef = useRef(null)
-  const [showOfficialButton, setShowOfficialButton] = useState(false)
   const isDark = theme === 'dark'
   const demoStarted = useRef(false)
 
@@ -151,13 +145,12 @@ export default function LandingPage() {
   }, [navigate, searchParams])
 
   useEffect(() => {
-    // During maintenance, login still opens so allowlisted accounts can sign in;
-    // the API rejects everyone else.
+    // Old links used /?login=1 and opened the welcome dialog. Send them to the sign-in page.
     if (searchParams.get('login') === '1' && !isLoggedIn()) {
-      setShowOfficialButton(Boolean(GOOGLE_CLIENT_ID))
-      setLoginOpen(true)
+      const next = rememberLoginNext(searchParams.get('next'))
+      navigate(signInPath(next), { replace: true })
     }
-  }, [searchParams])
+  }, [navigate, searchParams])
 
   async function enterDemo() {
     if (MAINTENANCE_MODE) {
@@ -184,108 +177,7 @@ export default function LandingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot deep link
   }, [searchParams])
 
-  function openLogin() {
-    // Official Google button lives in the modal (not the nav) — reliable + compact header.
-    // In maintenance, backend allowlist decides who can obtain a JWT.
-    setShowOfficialButton(Boolean(GOOGLE_CLIENT_ID))
-    setLoginOpen(true)
-  }
-
-  async function continueWithGoogle() {
-    if (GOOGLE_CLIENT_ID) {
-      setShowOfficialButton(true)
-      if (window.google?.accounts?.id) {
-        window.google.accounts.id.prompt()
-      }
-      return
-    }
-
-    const email = window.prompt('Dev login — email:') || 'demo@profipaws.com'
-    setLoginLoading(true)
-    try {
-      await exchangeGoogleToken(`dev:${email}`)
-      await goAfterLogin()
-    } catch (e) {
-      alert(e.message)
-    } finally {
-      setLoginLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!loginOpen || !GOOGLE_CLIENT_ID) return undefined
-    let cancelled = false
-
-    const initGoogle = () => {
-      if (cancelled || !window.google?.accounts?.id) return
-      window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: async (response) => {
-          try {
-            setLoginLoading(true)
-            if (!response?.credential) {
-              throw new Error(t('landing.loginFailed'))
-            }
-            await exchangeGoogleToken(response.credential)
-            await goAfterLogin()
-          } catch (e) {
-            alert(e.message || t('landing.maintenanceLoginDenied'))
-          } finally {
-            setLoginLoading(false)
-          }
-        },
-        auto_select: false,
-        cancel_on_tap_outside: true,
-        ux_mode: 'popup',
-      })
-      setGoogleReady(true)
-    }
-
-    if (window.google?.accounts?.id) {
-      initGoogle()
-      return () => {
-        cancelled = true
-      }
-    }
-
-    let script = document.querySelector('script[data-profipaws-gsi]')
-    if (!script) {
-      script = document.createElement('script')
-      script.src = 'https://accounts.google.com/gsi/client'
-      script.async = true
-      script.dataset.profipawsGsi = '1'
-      script.addEventListener('load', initGoogle)
-      document.head.appendChild(script)
-    } else {
-      script.addEventListener('load', initGoogle)
-    }
-    return () => {
-      cancelled = true
-      script.removeEventListener('load', initGoogle)
-    }
-  }, [loginOpen, t])
-
-
-  useEffect(() => {
-    if (!loginOpen || !showOfficialButton || !googleReady) return undefined
-    let cancelled = false
-    const frame = window.requestAnimationFrame(() => {
-      if (cancelled || !googleBtnRef.current || !window.google?.accounts?.id) return
-      googleBtnRef.current.innerHTML = ''
-      window.google.accounts.id.renderButton(googleBtnRef.current, {
-        theme: isDark ? 'filled_black' : 'outline',
-        size: 'large',
-        text: 'continue_with',
-        shape: 'pill',
-        width: 320,
-        logo_alignment: 'left',
-      })
-    })
-    return () => {
-      cancelled = true
-      window.cancelAnimationFrame(frame)
-    }
-  }, [loginOpen, showOfficialButton, googleReady, isDark])
+  const signInTo = signInPath(searchParams.get('next'))
 
   const muted = isDark ? 'text-cyan-100/80' : 'text-cyan-800/90'
   const soft = isDark ? 'text-cyan-100/70' : 'text-cyan-700/80'
@@ -333,9 +225,8 @@ export default function LandingPage() {
               </Link>
             </>
           )}
-          <button
-            type="button"
-            onClick={openLogin}
+          <Link
+            to={signInTo}
             className={`inline-flex h-9 items-center rounded-full px-4 text-sm font-semibold transition ${
               isDark
                 ? 'bg-white text-cyan-950 hover:bg-cyan-50'
@@ -343,21 +234,9 @@ export default function LandingPage() {
             }`}
           >
             {t('nav.signIn')}
-          </button>
+          </Link>
         </div>
       </nav>
-
-      <LoginModal
-        open={loginOpen}
-        onClose={() => !loginLoading && !demoLoading && setLoginOpen(false)}
-        onContinue={continueWithGoogle}
-        onDemo={MAINTENANCE_MODE ? undefined : enterDemo}
-        loading={loginLoading || (Boolean(GOOGLE_CLIENT_ID) && !googleReady)}
-        demoLoading={demoLoading}
-        isDark={isDark}
-        googleBtnRef={googleBtnRef}
-        showOfficialButton={showOfficialButton}
-      />
 
       {/* Hero — keep focused */}
       <section className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-16 pt-10 lg:grid-cols-2 lg:pb-20 lg:pt-16">

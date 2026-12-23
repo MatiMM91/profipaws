@@ -43,6 +43,10 @@ class MobileHandoffExchange(BaseModel):
     code: str
 
 
+class GoogleRedirectExchange(BaseModel):
+    code: str
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
