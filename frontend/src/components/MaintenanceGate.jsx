@@ -11,7 +11,12 @@ export default function MaintenanceGate() {
     const signedIn = Boolean(localStorage.getItem('profipaws_user'))
     const path = location.pathname
     const isPublic =
-      path === '/' || path === '/planes' || path === '/vet' || path.startsWith('/vet/')
+      path === '/' ||
+      path === '/acceso' ||
+      path === '/acceso/listo' ||
+      path === '/planes' ||
+      path === '/vet' ||
+      path.startsWith('/vet/')
     if (!signedIn && !isPublic) {
       return <Navigate to="/" replace />
     }

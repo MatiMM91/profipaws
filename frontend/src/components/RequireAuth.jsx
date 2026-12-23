@@ -8,7 +8,7 @@ export default function RequireAuth() {
 
   if (!token) {
     const next = `${location.pathname}${location.search}${location.hash}`
-    return <Navigate to={next && next !== '/' ? `/?next=${encodeURIComponent(next)}` : '/'} replace />
+    return <Navigate to={next && next !== '/' ? `/acceso?next=${encodeURIComponent(next)}` : '/acceso'} replace />
   }
 
   return <Outlet />

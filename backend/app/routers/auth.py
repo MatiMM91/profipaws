@@ -1,7 +1,10 @@
 import asyncio
 import logging
+import re
 from typing import Optional
+from urllib.parse import urlencode
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -13,6 +16,7 @@ from app.database import get_db
 from app.models import User, Subscription, SubscriptionTier, SubscriptionStatus
 from app.schemas import (
     GoogleAuthRequest,
+    GoogleRedirectExchange,
     TokenResponse,
     UserOut,
     MobileHandoffOut,
@@ -36,8 +40,11 @@ logger = logging.getLogger(__name__)
 
 # Short-lived one-time codes for Expo Go (no deep-link JWT URLs).
 _MOBILE_HANDOFFS: dict[str, dict] = {}
+# Browser redirect login: Google posts here, then the SPA exchanges the code.
+_GOOGLE_REDIRECTS: dict[str, dict] = {}
 _DEMO_LAST_HIT: dict[str, float] = {}
 _HANDOFF_TTL_SEC = 180
+_GOOGLE_STATE_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _DEMO_COOLDOWN_SEC = 4
 _GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 _GOOGLE_ISSUERS = ["accounts.google.com", "https://accounts.google.com"]
@@ -51,13 +58,34 @@ def _purge_handoffs(now: float | None = None) -> None:
         _MOBILE_HANDOFFS.pop(k, None)
 
 
-@router.post("/google", response_model=TokenResponse)
-async def google_login(payload: GoogleAuthRequest, response: Response, db: Session = Depends(get_db)):
-    """
-    Exchange a Google ID token for a Profipaws JWT.
-    In production, validate against Google's tokeninfo / certs endpoint.
-    """
-    google_user = await _verify_google_token(payload.id_token)
+def _purge_google_redirects(now: float | None = None) -> None:
+    ts = now if now is not None else time.time()
+    expired = [k for k, v in _GOOGLE_REDIRECTS.items() if v["exp"] <= ts]
+    for k in expired:
+        _GOOGLE_REDIRECTS.pop(k, None)
+
+
+def _frontend_origin() -> str:
+    raw = (settings.frontend_url or "").strip().rstrip("/")
+    if raw.startswith("https://") or raw.startswith("http://localhost") or raw.startswith("http://127.0.0.1"):
+        return raw
+    return "http://localhost:5173"
+
+
+def _safe_google_state(value: str | None) -> str:
+    text = (value or "").strip()
+    return text if _GOOGLE_STATE_RE.fullmatch(text) else ""
+
+
+def _signin_redirect(path: str, params: dict[str, str]) -> RedirectResponse:
+    query = urlencode({k: v for k, v in params.items() if v})
+    url = f"{_frontend_origin()}{path}"
+    if query:
+        url = f"{url}?{query}"
+    return RedirectResponse(url, status_code=status.HTTP_303_SEE_OTHER)
+
+
+def _login_google_user(db: Session, google_user: dict) -> tuple[User, str, int]:
     if not is_allowed_during_maintenance(google_user.get("email")):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -106,8 +134,68 @@ async def google_login(payload: GoogleAuthRequest, response: Response, db: Sessi
     token, max_age = issue_session(db, user)
     db.commit()
     db.refresh(user)
+    return user, token, max_age
+
+
+@router.post("/google", response_model=TokenResponse)
+async def google_login(payload: GoogleAuthRequest, response: Response, db: Session = Depends(get_db)):
+    """
+    Exchange a Google ID token for a Profipaws JWT.
+    In production, validate against Google's tokeninfo / certs endpoint.
+    """
+    google_user = await _verify_google_token(payload.id_token)
+    user, token, max_age = _login_google_user(db, google_user)
     attach_session_cookie(response, token, max_age)
     return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/google/redirect")
+async def google_login_redirect(request: Request, db: Session = Depends(get_db)):
+    """
+    Google Identity Services redirect target.
+    Google form-posts `credential` here; the browser then returns to the frontend
+    with a one-time code. The JWT itself is not placed in the URL.
+    """
+    form = await request.form()
+    credential = str(form.get("credential") or "")
+    state = _safe_google_state(str(form.get("state") or ""))
+    if not credential:
+        return _signin_redirect("/acceso", {"error": "signin"})
+
+    try:
+        google_user = await _verify_google_token(credential)
+        user, token, max_age = _login_google_user(db, google_user)
+    except HTTPException:
+        return _signin_redirect("/acceso", {"error": "signin"})
+    except Exception:
+        logger.exception("Google redirect login failed")
+        return _signin_redirect("/acceso", {"error": "signin"})
+
+    _purge_google_redirects()
+    code = secrets.token_urlsafe(24)
+    _GOOGLE_REDIRECTS[code] = {
+        "access_token": token,
+        "user_id": user.id,
+        "exp": time.time() + _HANDOFF_TTL_SEC,
+    }
+    redirect = _signin_redirect("/acceso/listo", {"code": code, "state": state})
+    attach_session_cookie(redirect, token, max_age)
+    return redirect
+
+
+@router.post("/google/redirect/exchange", response_model=TokenResponse)
+def exchange_google_redirect(payload: GoogleRedirectExchange, db: Session = Depends(get_db)):
+    _purge_google_redirects()
+    entry = _GOOGLE_REDIRECTS.pop(payload.code, None)
+    if not entry:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Código inválido o expirado. Vuelve a iniciar sesión.",
+        )
+    user = db.query(User).filter(User.id == entry["user_id"]).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return TokenResponse(access_token=entry["access_token"], user=UserOut.model_validate(user))
 
 
 @router.post("/demo", response_model=TokenResponse)
