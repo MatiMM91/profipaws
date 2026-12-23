@@ -1,4 +1,4 @@
-import { authHeaders, isDemoUser, getStoredUser, isLoggedIn } from './auth'
+import { authHeaders, clearSession, isDemoUser, getStoredUser, isLoggedIn } from './auth'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -11,7 +11,10 @@ export async function fetchSubscriptionTier() {
       credentials: 'include',
     })
     // Auth failure ≠ unpaid. Avoid sending Pro users to the paywall when the session cookie/token fails.
-    if (res.status === 401 || res.status === 403) return 'guest'
+    if (res.status === 401 || res.status === 403) {
+      clearSession()
+      return 'guest'
+    }
     if (!res.ok) return 'free'
     const data = await res.json()
     return String(data.tier || 'free').toLowerCase() === 'pro' ? 'pro' : 'free'

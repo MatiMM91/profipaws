@@ -7,6 +7,7 @@ import SiteFooter from './SiteFooter'
 import { useTheme } from '../theme/ThemeProvider'
 import { MAINTENANCE_MODE } from '../config'
 import { exchangeGoogleToken, isLoggedIn, setSession } from '../auth'
+import { fetchSubscriptionTier } from '../billing'
 import {
   continueAfterLogin,
   googleLoginUri,
@@ -42,6 +43,7 @@ export default function SignInPage() {
   const [googleReady, setGoogleReady] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
+  const [sessionGate, setSessionGate] = useState(() => (isLoggedIn() ? 'checking' : 'open'))
   const checkout = searchParams.get('next') === 'checkout'
   const failed = searchParams.get('error') === 'signin'
 
@@ -50,10 +52,17 @@ export default function SignInPage() {
   }, [searchParams])
 
   useEffect(() => {
-    if (!isLoggedIn()) return undefined
+    if (sessionGate !== 'checking') return undefined
     let cancelled = false
     ;(async () => {
       try {
+        const tier = await fetchSubscriptionTier()
+        if (cancelled) return
+        if (tier === 'guest' || !isLoggedIn()) {
+          // 401 already dropped the stored session. Keep a still-stored session if the API was unreachable.
+          setSessionGate('open')
+          return
+        }
         await continueAfterLogin()
       } catch (e) {
         if (!cancelled) alert(e?.message || t('landing.loginFailed'))
@@ -62,10 +71,10 @@ export default function SignInPage() {
     return () => {
       cancelled = true
     }
-  }, [t])
+  }, [sessionGate, t])
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || isLoggedIn()) return undefined
+    if (sessionGate !== 'open' || !GOOGLE_CLIENT_ID) return undefined
     let cancelled = false
     const state = newGoogleState()
     const loginUri = googleLoginUri()
@@ -107,10 +116,10 @@ export default function SignInPage() {
       cancelled = true
       script.removeEventListener('load', initGoogle)
     }
-  }, [isDark])
+  }, [isDark, sessionGate])
 
   useEffect(() => {
-    if (!googleReady || !googleBtnRef.current || !window.google?.accounts?.id) return undefined
+    if (sessionGate !== 'open' || !googleReady || !googleBtnRef.current || !window.google?.accounts?.id) return undefined
     const frame = window.requestAnimationFrame(() => {
       if (!googleBtnRef.current || !window.google?.accounts?.id) return
       googleBtnRef.current.innerHTML = ''
@@ -124,7 +133,7 @@ export default function SignInPage() {
       })
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [googleReady, isDark])
+  }, [googleReady, isDark, sessionGate])
 
   async function continueWithDevLogin() {
     const email = window.prompt('Dev login — email:') || 'demo@profipaws.com'
@@ -196,8 +205,10 @@ export default function SignInPage() {
         )}
 
         <div className={`mt-8 rounded-3xl border px-5 py-6 ${isDark ? 'border-white/10 bg-white/5' : 'border-cyan-100 bg-white/80'}`}>
-          {GOOGLE_CLIENT_ID ? (
+          {GOOGLE_CLIENT_ID && sessionGate === 'open' ? (
             <div className="flex min-h-[44px] justify-center" ref={googleBtnRef} />
+          ) : GOOGLE_CLIENT_ID ? (
+            <p className={`text-center text-sm ${soft}`}>{t('landing.signInFinishing')}</p>
           ) : (
             <button
               type="button"
@@ -208,7 +219,7 @@ export default function SignInPage() {
               {loginLoading ? t('landing.loginWorking') : t('landing.continueGoogle')}
             </button>
           )}
-          {GOOGLE_CLIENT_ID && !googleReady && (
+          {GOOGLE_CLIENT_ID && sessionGate === 'open' && !googleReady && (
             <p className={`mt-3 text-center text-sm ${soft}`}>{t('landing.loginWorking')}</p>
           )}
           <p className={`mt-4 text-center text-xs leading-relaxed ${soft}`}>{t('landing.loginSecure')}</p>
