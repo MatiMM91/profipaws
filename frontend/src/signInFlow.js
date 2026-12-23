@@ -105,6 +105,11 @@ export async function continueAfterLogin() {
     return
   }
   if (tier === 'guest' || !isLoggedIn()) {
+    // Stay on the sign-in page when the stored session is gone or unconfirmed.
+    const path = typeof window !== 'undefined' ? window.location.pathname : ''
+    if (path === '/acceso') {
+      return
+    }
     window.location.replace('/acceso')
     return
   }
